@@ -16,6 +16,17 @@ const modifierBits = {
 };
 const buttonBits = [1, 4, 2, 8, 16];
 const isMetaCode = (code) => code === 'MetaLeft' || code === 'MetaRight';
+const isWindowsClient =
+  typeof navigator !== 'undefined' &&
+  /Win/i.test(navigator.platform || navigator.userAgent || '');
+const ctrlMetaSwap = {
+  ControlLeft: 'MetaLeft',
+  ControlRight: 'MetaRight',
+  MetaLeft: 'ControlLeft',
+  MetaRight: 'ControlRight',
+};
+const swapCtrlMetaFlags = (flags) =>
+  (flags & ~10) | ((flags & 2) ? 8 : 0) | ((flags & 8) ? 2 : 0);
 const clamp = (n) => Math.max(0, Math.min(1, n));
 
 export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, onBeforePaste, onRemoteClipboardAction }) {
@@ -190,6 +201,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     wireHeld.add(code);
     return true;
   }
+  const swapsCtrlMeta = () => isWindowsClient && getHost?.()?.platform === 'macos';
   function modifiers(event) {
     let flags =
       (event?.shiftKey ? 1 : 0) |
@@ -197,17 +209,18 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       (event?.altKey ? 4 : 0) |
       (event?.metaKey ? 8 : 0) |
       (event?.getModifierState?.('CapsLock') ? 16 : 0);
+    if (swapsCtrlMeta()) flags = swapCtrlMetaFlags(flags);
     for (const code of latched) flags |= modifierBits[code];
     return flags;
   }
   function eventModifiers(event) {
-    return (
+    const flags =
       (event?.shiftKey ? 1 : 0) |
       (event?.ctrlKey ? 2 : 0) |
       (event?.altKey ? 4 : 0) |
       (event?.metaKey ? 8 : 0) |
-      (event?.getModifierState?.('CapsLock') ? 16 : 0)
-    );
+      (event?.getModifierState?.('CapsLock') ? 16 : 0);
+    return swapsCtrlMeta() ? swapCtrlMetaFlags(flags) : flags;
   }
   function key(action, code, flags = 0, repeat = false) {
     queuedMove = null;
@@ -402,8 +415,10 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   }
   function resolveKeyCode(event) {
     const raw = rawKeyCode(event);
-    if (getHost?.()?.platform === 'windows' && event.key === 'HangulMode') return 'Lang1';
-    return raw;
+    let code = raw;
+    if (getHost?.()?.platform === 'windows' && event.key === 'HangulMode') code = 'Lang1';
+    if (swapsCtrlMeta()) code = ctrlMetaSwap[code] || code;
+    return code;
   }
   function matchesResolvedEntry(raw, event, entry) {
     if (!entry) return false;
